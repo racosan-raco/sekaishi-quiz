@@ -1,0 +1,1659 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>世界史トロッコアドベンチャー - 2択クイズ</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js (効果音生成用) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            overflow-x: hidden;
+            user-select: none;
+        }
+
+        /* 洞窟・トロッコ背景アニメーション */
+        .cave-bg {
+            background: radial-gradient(circle at 50% 30%, #1e293b 0%, #090d16 100%);
+            position: relative;
+            overflow-x: hidden;
+            overflow-y: auto;
+        }
+
+        /* レールの遠近感と動き */
+        .rail-container {
+            perspective: 400px;
+            overflow: hidden;
+        }
+
+        .rail-track {
+            transform: rotateX(60deg);
+            transform-origin: bottom;
+            background-image: repeating-linear-gradient(
+                to bottom,
+                transparent 0px,
+                transparent 30px,
+                #475569 30px,
+                #475569 40px
+            );
+            background-size: 100% 40px;
+            animation: moveRails 0.6s linear infinite;
+        }
+
+        .rail-track.fast {
+            animation-duration: 0.25s;
+        }
+
+        .rail-track.paused {
+            animation-play-state: paused;
+        }
+
+        @keyframes moveRails {
+            0% { background-position: 0 0; }
+            100% { background-position: 0 40px; }
+        }
+
+        /* トロッコの揺れアニメーション */
+        @keyframes trolleyShake {
+            0%, 100% { transform: translateY(0) rotate(0deg); }
+            25% { transform: translateY(-3px) rotate(-1deg); }
+            75% { transform: translateY(2px) rotate(1deg); }
+        }
+
+        .trolley-running {
+            animation: trolleyShake 0.3s infinite ease-in-out;
+        }
+
+        /* 落下アニメーション */
+        @keyframes trolleyFall {
+            0% { transform: scale(1) rotate(0deg); opacity: 1; }
+            100% { transform: scale(0.1) rotate(720deg) translateY(200px); opacity: 0; }
+        }
+
+        .trolley-falling {
+            animation: trolleyFall 0.8s forwards ease-in;
+        }
+
+        /* 2択ボタンの立体感とホバーエフェクト */
+        .choice-btn {
+            transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.4);
+        }
+        .choice-btn:active:not(:disabled) {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
+        }
+
+        /* 画面フラッシュ演出 */
+        @keyframes flashGreen {
+            0% { background-color: rgba(34, 197, 94, 0.4); }
+            100% { background-color: transparent; }
+        }
+        @keyframes flashRed {
+            0% { background-color: rgba(239, 68, 68, 0.5); }
+            100% { background-color: transparent; }
+        }
+        .flash-correct { animation: flashGreen 0.5s ease-out; }
+        .flash-wrong { animation: flashRed 0.6s ease-out; }
+
+        /* カウントダウン数字の鼓動アニメーション */
+        @keyframes pulseUrgent {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.25); }
+        }
+        .urgent-pulse {
+            animation: pulseUrgent 0.4s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center p-2 sm:p-4 cave-bg">
+
+    <!-- 画面フラッシュ用オーバーレイ -->
+    <div id="flash-overlay" class="fixed inset-0 pointer-events-none z-50"></div>
+
+    <!-- メインコンテナ（my-autoにより縦長になっても上部が見切れずスクロール可能） -->
+    <div class="w-full max-w-2xl my-auto bg-slate-900/90 border-2 border-amber-500/50 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+        
+        <!-- ヘッダー（スコア・進行状況・BGM切替） -->
+        <header class="bg-slate-950 p-3 sm:p-4 border-b border-slate-800 flex flex-wrap justify-between items-center gap-2">
+            <div class="flex items-center gap-2">
+                <span class="text-2xl">🛤️</span>
+                <div>
+                    <div class="text-xs text-slate-400">STAGE (テーマ)</div>
+                    <div id="stage-indicator" class="font-black text-amber-400 text-sm sm:text-base">1 / 5</div>
+                </div>
+            </div>
+
+            <!-- ステップインジケーター（1〜5問目の進捗） -->
+            <div class="flex items-center gap-1 sm:gap-1.5" id="step-dots">
+                <div class="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center text-xs font-bold text-slate-400">1</div>
+                <div class="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center text-xs font-bold text-slate-400">2</div>
+                <div class="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center text-xs font-bold text-slate-400">3</div>
+                <div class="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center text-xs font-bold text-slate-400">4</div>
+                <div class="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center text-xs font-bold text-slate-400">5</div>
+            </div>
+
+            <div class="flex items-center gap-3">
+                <!-- BGM ON/OFF ボタン -->
+                <button id="bgm-toggle-btn" title="BGM・効果音の切り替え" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-bold flex items-center gap-1 transition">
+                    <span id="bgm-icon">🔊</span>
+                    <span class="hidden sm:inline">BGM</span>
+                </button>
+                <div class="text-right">
+                    <div class="text-xs text-slate-400">TOTAL SCORE</div>
+                    <div id="score-display" class="font-black text-xl sm:text-2xl text-emerald-400 tracking-wider">0</div>
+                </div>
+            </div>
+        </header>
+
+        <!-- 画面1: スタート画面 -->
+        <main id="start-screen" class="p-6 sm:p-10 text-center flex flex-col items-center justify-center space-y-6">
+            <div class="inline-block bg-amber-500/20 border border-amber-400 text-amber-300 px-4 py-1 rounded-full text-xs sm:text-sm font-bold tracking-widest">
+                WORLD HISTORY 2-CHOICE QUIZ
+            </div>
+            <h1 class="text-3xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-yellow-500 to-orange-500 drop-shadow">
+                世界史トロッコ<br>アドベンチャー
+            </h1>
+            <p class="text-slate-300 text-sm sm:text-base max-w-md leading-relaxed">
+                全5つの世界史テーマに挑戦！<br>
+                <span class="text-amber-300 font-bold">制限時間は1問につき5秒！</span>直感と知識でレールを選べ！<br>
+                <span class="text-rose-400 font-bold">時間切れや不正解でトロッコが落下し、次のテーマへ強制移動！</span>
+            </p>
+
+            <!-- 配点ルール表示 -->
+            <div class="w-full max-w-md bg-slate-800/80 rounded-xl p-4 border border-slate-700 text-xs sm:text-sm">
+                <div class="font-bold text-amber-400 mb-2">🔥 連続正解スコア倍率</div>
+                <div class="grid grid-cols-5 gap-1 text-center">
+                    <div class="bg-slate-900 p-2 rounded">1問目<br><span class="text-emerald-400 font-bold">+100</span></div>
+                    <div class="bg-slate-900 p-2 rounded">2問目<br><span class="text-emerald-400 font-bold">+200</span></div>
+                    <div class="bg-slate-900 p-2 rounded">3問目<br><span class="text-emerald-400 font-bold">+400</span></div>
+                    <div class="bg-slate-900 p-2 rounded">4問目<br><span class="text-emerald-400 font-bold">+700</span></div>
+                    <div class="bg-slate-900 p-2 rounded border border-amber-500/50">5問目<br><span class="text-amber-400 font-bold">+1000</span></div>
+                </div>
+            </div>
+
+            <button id="start-btn" class="w-full max-w-xs py-4 px-8 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black text-lg sm:text-xl rounded-xl shadow-lg transform transition hover:scale-105 active:scale-95">
+                冒険に出発する！
+            </button>
+        </main>
+
+        <!-- 画面2: ゲームプレイ画面 -->
+        <main id="game-screen" class="hidden flex-col">
+            <!-- テーマ表示バナー -->
+            <div class="bg-gradient-to-r from-indigo-950 via-blue-900 to-indigo-950 py-2.5 px-4 text-center border-b border-blue-700/50">
+                <span class="text-xs text-blue-300 block">CURRENT THEME</span>
+                <h2 id="theme-title" class="text-lg sm:text-xl font-black text-white tracking-wide">テーマ名</h2>
+            </div>
+
+            <!-- 制限時間ゲージ（5秒タイマー） -->
+            <div class="w-full bg-slate-950 h-2.5 relative overflow-hidden border-b border-slate-800">
+                <div id="timer-bar" class="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-75 ease-linear" style="width: 100%;"></div>
+            </div>
+
+            <!-- トロッコビジュアルエリア -->
+            <div class="relative h-36 sm:h-44 bg-gradient-to-b from-slate-950 to-slate-900 rail-container flex items-end justify-center border-b border-slate-800">
+                <!-- 左右の分岐レール表現 -->
+                <div id="rail-track" class="rail-track w-48 sm:w-64 h-full border-x-4 border-slate-500 opacity-70"></div>
+                
+                <!-- 残り時間カウンター表示（左上） -->
+                <div class="absolute top-3 left-3 bg-slate-900/90 border border-slate-600 px-3 py-1 rounded-full flex items-center gap-1.5 shadow">
+                    <span class="text-xs text-slate-400 font-bold">TIME</span>
+                    <span id="timer-text" class="text-base sm:text-lg font-black text-white tabular-nums">5.0</span>
+                </div>
+
+                <!-- 獲得予定ポイントバッジ（右上） -->
+                <div class="absolute top-3 right-3 bg-slate-900/90 border border-amber-500/50 px-3 py-1 rounded-full text-xs sm:text-sm font-bold">
+                    正解で <span id="next-points" class="text-amber-400 text-base">+100</span> pts
+                </div>
+
+                <!-- トロッコ本体 (SVG) -->
+                <div id="trolley-container" class="absolute bottom-3 trolley-running transition-all duration-300">
+                    <svg class="w-16 h-16 sm:w-20 sm:h-20 drop-shadow-[0_10px_10px_rgba(0,0,0,0.8)]" viewBox="0 0 100 100">
+                        <!-- キャラクター（探検家） -->
+                        <circle cx="50" cy="30" r="12" fill="#fde047"/>
+                        <path d="M32 25 Q50 10 68 25 Z" fill="#b45309"/>
+                        <rect x="28" y="23" width="44" height="4" rx="2" fill="#92400e"/>
+                        <!-- トロッコ本体 -->
+                        <polygon points="20,45 80,45 72,80 28,80" fill="#64748b" stroke="#334155" stroke-width="3"/>
+                        <line x1="23" y1="57" x2="77" y2="57" stroke="#475569" stroke-width="3"/>
+                        <line x1="25" y1="69" x2="75" y2="69" stroke="#475569" stroke-width="3"/>
+                        <!-- 車輪 -->
+                        <circle cx="35" cy="85" r="8" fill="#1e293b" stroke="#94a3b8" stroke-width="3"/>
+                        <circle cx="65" cy="85" r="8" fill="#1e293b" stroke="#94a3b8" stroke-width="3"/>
+                    </svg>
+                </div>
+            </div>
+
+            <!-- 問題文エリア -->
+            <div class="p-4 sm:p-6 bg-slate-900">
+                <div class="bg-slate-800/90 border border-slate-700 rounded-xl p-4 sm:p-5 min-h-[100px] sm:min-h-[110px] flex items-center justify-center text-center shadow-inner">
+                    <p id="question-text" class="text-base sm:text-xl font-bold leading-relaxed text-white">
+                        ここに問題文が表示されます
+                    </p>
+                </div>
+
+                <!-- 解説・結果フィードバックエリア（回答後に表示） -->
+                <div id="feedback-box" class="hidden mt-4 p-4 rounded-xl border text-center transition-all">
+                    <div id="feedback-title" class="text-xl sm:text-2xl font-black mb-1">正解！</div>
+                    <p id="feedback-desc" class="text-xs sm:text-sm text-slate-200 mb-3">解説文がここに入ります。</p>
+                    <button id="next-btn" class="px-6 py-2.5 bg-white text-slate-950 font-black rounded-lg shadow hover:bg-slate-200 transition text-sm sm:text-base">
+                        次へ進む ➔
+                    </button>
+                </div>
+
+                <!-- 2択ボタンエリア -->
+                <div id="choices-container" class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mt-5">
+                    <button id="choice-left" class="choice-btn bg-gradient-to-b from-blue-600 to-blue-800 hover:from-blue-500 hover:to-blue-700 border-2 border-blue-400 text-white p-4 sm:p-6 rounded-xl flex flex-col items-center justify-center gap-1">
+                        <span class="text-xs font-bold text-blue-200 tracking-widest">◀ LEFT (左の道)</span>
+                        <span id="choice-left-text" class="text-lg sm:text-xl font-black">選択肢A</span>
+                    </button>
+
+                    <button id="choice-right" class="choice-btn bg-gradient-to-b from-rose-600 to-rose-800 hover:from-rose-500 hover:to-rose-700 border-2 border-rose-400 text-white p-4 sm:p-6 rounded-xl flex flex-col items-center justify-center gap-1">
+                        <span class="text-xs font-bold text-rose-200 tracking-widest">RIGHT (右の道) ▶</span>
+                        <span id="choice-right-text" class="text-lg sm:text-xl font-black">選択肢B</span>
+                    </button>
+                </div>
+            </div>
+        </main>
+
+        <!-- 画面3: リザルト画面 -->
+        <main id="result-screen" class="hidden p-4 sm:p-8 text-center flex-col items-center space-y-4 sm:space-y-6">
+            <div class="text-xs font-bold tracking-widest text-amber-400 uppercase">ADVENTURE COMPLETE</div>
+            <h2 class="text-2xl sm:text-4xl font-black text-white">最終結果発表</h2>
+
+            <div class="bg-slate-800/90 border-2 border-amber-500/50 rounded-2xl p-4 sm:p-6 w-full max-w-md shadow-xl">
+                <div class="text-xs sm:text-sm text-slate-400 mb-1">FINAL SCORE</div>
+                <div id="final-score" class="text-4xl sm:text-6xl font-black text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-teal-300">
+                    0
+                </div>
+                <div class="text-xs text-slate-400 mt-1 sm:mt-2">理論上最高スコア: 12,000 pts</div>
+                <div id="rank-badge" class="mt-3 sm:mt-4 inline-block px-4 py-1.5 rounded-full bg-amber-500/20 border border-amber-400 text-amber-300 font-bold text-xs sm:text-sm">
+                    称号：歴史見習い
+                </div>
+            </div>
+
+            <!-- テーマごとの戦績リスト -->
+            <div class="w-full max-w-md text-left bg-slate-950/80 rounded-xl p-3 sm:p-4 border border-slate-800">
+                <h3 class="text-xs font-bold text-slate-400 mb-2 sm:mb-3 uppercase tracking-wider">テーマ別 突破記録</h3>
+                <div id="stage-summary-list" class="space-y-2 text-xs sm:text-sm">
+                    <!-- JSで動的に挿入 -->
+                </div>
+            </div>
+
+            <button id="restart-btn" class="w-full max-w-xs py-3.5 sm:py-4 px-8 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-slate-950 font-black text-base sm:text-lg rounded-xl shadow-lg transform transition hover:scale-105 active:scale-95">
+                もう一度挑戦する
+            </button>
+        </main>
+    </div>
+
+    <script>
+        /**
+         * 世界史2択クイズ データセット
+         * 全7テーマを用意し、プレイごとにランダムに5テーマを選出します（リプレイ性向上）。
+         * 各テーマに5問（難易度・時代順に並べることでトロッコの進行感を演出）を収録。
+         */
+        const QUIZ_DATABASE = [
+            {
+                theme: "古代オリエント・地中海世界",
+                questions: [
+                    {
+                        q: "「目には目を、歯には歯を」の復讐法で知られる法典を編纂したバビロニア王は？",
+                        left: "ハンムラビ王",
+                        right: "ネブカドネザル2世",
+                        answer: "left",
+                        note: "ハンムラビ法典は楔形文字で石碑に刻まれました。"
+                    },
+                    {
+                        q: "古代ギリシアのポリス（都市国家）のうち、厳しい軍国主義教育で知られたのは？",
+                        left: "アテネ",
+                        right: "スパルタ",
+                        answer: "right",
+                        note: "アテネは民主政が発達し、スパルタは少数の市民が多数の隷属民を支配する軍国主義をとりました。"
+                    },
+                    {
+                        q: "ポエニ戦争でアルプス越えを敢行し、ローマ軍を苦しめたカルタゴの名将は？",
+                        left: "スキピオ",
+                        right: "ハンニバル",
+                        answer: "right",
+                        note: "ハンニバルはカンネーの戦いでローマ軍を包囲殲滅しましたが、のちにスキピオに敗れました。"
+                    },
+                    {
+                        q: "ローマ帝国の五賢帝のひとりで、『自省録』を著した「哲人皇帝」は誰？",
+                        left: "マルクス＝アウレリウス＝アントニヌス",
+                        right: "トラヤヌス",
+                        answer: "left",
+                        note: "ストア派の哲学者でもあり、ゲルマン人との戦いの陣中で『自省録』を執筆しました。"
+                    },
+                    {
+                        q: "313年に「ミラノ勅令」を発布し、キリスト教を公認したローマ皇帝は？",
+                        left: "ディオクレティアヌス",
+                        right: "コンスタンティヌス",
+                        answer: "right",
+                        note: "コンスタンティヌス帝はのちにコンスタンティノープルへ遷都しました。"
+                    }
+                ]
+            },
+            {
+                theme: "中国王朝の興亡",
+                questions: [
+                    {
+                        q: "紀元前221年、史上初めて中国を統一し「始皇帝」と名乗った人物の出身国は？",
+                        left: "秦",
+                        right: "漢",
+                        answer: "left",
+                        note: "秦の始皇帝は文字・貨幣・度量衡の統一や万里の長城の修築を行いました。"
+                    },
+                    {
+                        q: "「貞観の治」と呼ばれる善政を敷き、唐の全盛期の基礎を築いた第2代皇帝は？",
+                        left: "高祖（李淵）",
+                        right: "太宗（李世民）",
+                        answer: "right",
+                        note: "太宗（李世民）の治世は「貞観の治」と称えられ、律令体制が整備されました。"
+                    },
+                    {
+                        q: "北宋の時代、富国強兵を目指して「新法」と呼ばれる政治改革を行った人物は？",
+                        left: "王安石",
+                        right: "司馬光",
+                        answer: "left",
+                        note: "王安石の新法に対し、司馬光ら旧法党が激しく対立しました。"
+                    },
+                    {
+                        q: "13世紀、フビライ＝ハンが国号を「元」と定め、都を置いた場所はどこ？",
+                        left: "大都（現在の北京）",
+                        right: "臨安（現在の杭州）",
+                        answer: "left",
+                        note: "フビライ＝ハンは都を大都に定め、南宋を滅ぼして中国全土を支配しました。"
+                    },
+                    {
+                        q: "清の最盛期を築いた「康熙帝・雍正帝・乾隆帝」のうち、最後に即位したのは？",
+                        left: "雍正帝",
+                        right: "乾隆帝",
+                        answer: "right",
+                        note: "康熙帝 → 雍正帝 → 乾隆帝の順に3代約130年間にわたり清の全盛期が続きました。"
+                    }
+                ]
+            },
+            {
+                theme: "大航海時代とルネサンス",
+                questions: [
+                    {
+                        q: "1492年、スペインの援助を受けて大西洋を横断し、西インド諸島に到達したのは？",
+                        left: "コロンブス",
+                        right: "ヴァスコ＝ダ＝ガマ",
+                        answer: "left",
+                        note: "ヴァスコ＝ダ＝ガマは1498年にアフリカ南端を経てインドのカリカットに到達しました。"
+                    },
+                    {
+                        q: "ルネサンス期のイタリアで活躍し、『モナ・リザ』や『最後の晩餐』を描いた万能の天才は？",
+                        left: "ミケランジェロ",
+                        right: "レオナルド＝ダ＝ヴィンチ",
+                        answer: "right",
+                        note: "ミケランジェロは『ダヴィデ像』やシスティーナ礼拝堂の天井画『最後の審判』で有名です。"
+                    },
+                    {
+                        q: "1517年、『九十五カ条の論題』を掲げて宗教改革の口火を切ったドイツの神学者は？",
+                        left: "カルヴァン",
+                        right: "ルター",
+                        answer: "right",
+                        note: "ルターは教皇レオ10世による贖宥状（免罪符）の販売を批判しました。"
+                    },
+                    {
+                        q: "1519年に出発し、史上初めて世界周航を成し遂げた艦隊の隊長（途中で戦死）は？",
+                        left: "マゼラン",
+                        right: "アメリゴ＝ヴェスプッチ",
+                        answer: "left",
+                        note: "マゼラン自身はフィリピンで戦死しましたが、部下が1522年にスペインへ帰還しました。"
+                    },
+                    {
+                        q: "太陽が宇宙の中心であるとする「地動説」を唱え、『天球の回転について』を著したのは？",
+                        left: "コペルニクス",
+                        right: "ケプラー",
+                        answer: "left",
+                        note: "ポーランドの天文学者コペルニクスが地動説を提唱し、のちにガリレイやケプラーが発展させました。"
+                    }
+                ]
+            },
+            {
+                theme: "市民革命とナポレオン",
+                questions: [
+                    {
+                        q: "1776年、アメリカ独立宣言の起草の中心となった人物は誰？",
+                        left: "ワシントン",
+                        right: "ジェファソン",
+                        answer: "right",
+                        note: "ワシントンは独立戦争の総司令官および初代大統領、起草の中心はジェファソンです。"
+                    },
+                    {
+                        q: "1789年7月14日、パリ市民が襲撃しフランス革命の始まりとなった牢獄は？",
+                        left: "バスティーユ牢獄",
+                        right: "ロンドン塔",
+                        answer: "left",
+                        note: "現在でも7月14日はフランスの建国記念日（パリ祭）となっています。"
+                    },
+                    {
+                        q: "フランス革命の恐怖政治を主導し、のちにテルミドールのクーデタで処刑された人物は？",
+                        left: "ダントン",
+                        right: "ロベスピエール",
+                        answer: "right",
+                        note: "ジャコバン派の指導者ロベスピエールは急進的な改革と恐怖政治を行いました。"
+                    },
+                    {
+                        q: "1804年に皇帝に即位したナポレオンが、イギリスを経済的に孤立させるために出した法令は？",
+                        left: "大陸封鎖令",
+                        right: "航海法",
+                        answer: "left",
+                        note: "トラファルガーの海戦で敗れたナポレオンは、イギリスと大陸諸国との貿易を禁じました。"
+                    },
+                    {
+                        q: "1815年、ナポレオンがイギリス・プロイセン連合軍に敗れ、最終的に失脚した戦いは？",
+                        left: "アウステルリッツの戦い",
+                        right: "ワーテルローの戦い",
+                        answer: "right",
+                        note: "ワーテルローの戦いに敗れたナポレオンは、南大西洋のセントヘレナ島へ流刑となりました。"
+                    }
+                ]
+            },
+            {
+                theme: "2つの世界大戦と現代",
+                questions: [
+                    {
+                        q: "1914年、第一次世界大戦の直接のきっかけとなった「サラエボ事件」で暗殺されたのはどこの皇太子夫妻？",
+                        left: "オーストリア",
+                        right: "ロシア",
+                        answer: "left",
+                        note: "オーストリア皇太子フランツ＝フェルディナント夫妻がセルビア人青年に暗殺されました。"
+                    },
+                    {
+                        q: "1917年のロシア革命を指導し、世界初の社会主義政権を樹立した人物は？",
+                        left: "レーニン",
+                        right: "スターリン",
+                        answer: "left",
+                        note: "ボリシェヴィキを率いたレーニンがソヴィエト政権を樹立しました。"
+                    },
+                    {
+                        q: "1929年、ニューヨークのウォール街の株価大暴落から始まった世界恐慌に対し、「ニューディール政策」を行ったアメリカ大統領は？",
+                        left: "フーヴァー",
+                        right: "フランクリン＝ローズヴェルト",
+                        answer: "right",
+                        note: "公共事業による雇用創出や社会保障の充実を図りました。"
+                    },
+                    {
+                        q: "1944年6月、連合国軍がドイツ占領下のフランス北部に上陸した作戦は？",
+                        left: "ノルマンディー上陸作戦",
+                        right: "バルバロッサ作戦",
+                        answer: "left",
+                        note: "バルバロッサ作戦はドイツ軍によるソ連侵攻作戦の名称です。"
+                    },
+                    {
+                        q: "1962年、ソ連がキューバにミサイル基地を建設しようとしたことで核戦争寸前となった危機当時のソ連最高指導者は？",
+                        left: "フルシチョフ",
+                        right: "ゴルバチョフ",
+                        answer: "left",
+                        note: "アメリカのケネディ大統領とソ連のフルシチョフ首相の交渉により核戦争は回避されました。"
+                    }
+                ]
+            },
+            {
+                theme: "イスラーム世界の広がり",
+                questions: [
+                    {
+                        q: "7世紀初め、アッラーの啓示を受けてイスラーム教を開いた預言者は？",
+                        left: "ムハンマド",
+                        right: "モーセ",
+                        answer: "left",
+                        note: "メッカでイスラーム教を説き、のちにメディナへ聖遷（ヒジュラ）しました。"
+                    },
+                    {
+                        q: "751年、唐の軍隊とイスラーム帝国（アッバース朝）が衝突し、製紙法が西方に伝わるきっかけとなった戦いは？",
+                        left: "タラス河畔の戦い",
+                        right: "トゥール・ポワティエ間の戦い",
+                        answer: "left",
+                        note: "捕虜となった唐の兵士の中に紙漉き職人がいたため、サマルカンドに製紙法が伝わりました。"
+                    },
+                    {
+                        q: "アッバース朝の最盛期を築き、『千夜一夜物語』にも登場する第5代カリフは？",
+                        left: "ハールーン＝アッラシード",
+                        right: "サラディン",
+                        answer: "left",
+                        note: "都バグダードは「平和の都」として世界最大の商業・文化都市に繁栄しました。"
+                    },
+                    {
+                        q: "1453年、ビザンツ帝国を滅ぼし、コンスタンティノープルを陥落させたオスマン帝国のスルタンは？",
+                        left: "メフメト2世",
+                        right: "スレイマン1世",
+                        answer: "left",
+                        note: "メフメト2世は巨大大砲を用いて難攻不落の城壁を攻略しました。"
+                    },
+                    {
+                        q: "インドのムガル帝国第5代皇帝シャー＝ジャハーンが、愛妃の死を悼んで建設した白大理石の霊廟は？",
+                        left: "タージ＝マハル",
+                        right: "アンコール＝ワット",
+                        answer: "left",
+                        note: "インド・イスラーム建築の最高傑作として世界遺産に登録されています。"
+                    }
+                ]
+            },
+            {
+                theme: "中世ヨーロッパの世界",
+                questions: [
+                    {
+                        q: "800年のクリスマス、ローマ教皇レオ3世から「西ローマ皇帝」の冠を授けられたフランク王は？",
+                        left: "カール大帝",
+                        right: "クローヴィス",
+                        answer: "left",
+                        note: "「カールの戴冠」により、西ヨーロッパ世界の基礎が形成されました。"
+                    },
+                    {
+                        q: "1077年、聖職叙任権をめぐり教皇グレゴリウス7世に破門された神聖ローマ皇帝ハインリヒ4世が雪の中で謝罪した事件は？",
+                        left: "カノッサの屈辱",
+                        right: "アナーニ事件",
+                        answer: "left",
+                        note: "教皇権が皇帝権を上回った象徴的な出来事として知られています。"
+                    },
+                    {
+                        q: "1096年から始まった十字軍の遠征を、クレルモン宗教会議で呼びかけたローマ教皇は？",
+                        left: "ウルバヌス2世",
+                        right: "インノケンティウス3世",
+                        answer: "left",
+                        note: "聖地エルサレムの奪回を掲げて第1回十字軍が派遣されました。"
+                    },
+                    {
+                        q: "1215年、イギリスのジョン王が貴族たちの要求に屈して承認した大憲章を何という？",
+                        left: "マグナ＝カルタ",
+                        right: "権利の章典",
+                        answer: "left",
+                        note: "王権といえども法の下にあるという、後の立憲主義の基礎となりました。"
+                    },
+                    {
+                        q: "百年戦争でオルレアンを解放し、フランスを勝利に導いた「オルレアンの乙女」は？",
+                        left: "ジャンヌ＝ダルク",
+                        right: "エリザベス1世",
+                        answer: "left",
+                        note: "シャルル7世の戴冠に貢献しましたが、のちに捕らえられ火刑に処されました。"
+                    }
+                ]
+            },
+            {
+                theme: "古代エジプト・メソポタミア文明",
+                questions: [
+                    {
+                        q: "古代エジプトで用いられた神聖文字（象形文字）を何という？",
+                        left: "ヒエログリフ",
+                        right: "楔形文字",
+                        answer: "left",
+                        note: "ロゼッタ＝ストーンの解読によって読み方が解明されました。"
+                    },
+                    {
+                        q: "ナポレオンのエジプト遠征時に発見されたロゼッタ＝ストーンを解読したフランスの学者は？",
+                        left: "シャンポリオン",
+                        right: "シュリーマン",
+                        answer: "left",
+                        note: "シュリーマンはトロイア遺跡を発掘したドイツの考古学者です。"
+                    },
+                    {
+                        q: "紀元前14世紀、太陽神アトンへの唯一神信仰を強制し、アマルナ美術を生み出したエジプト王は？",
+                        left: "アメンホテプ4世（イクナートン）",
+                        right: "ツタンカーメン",
+                        answer: "left",
+                        note: "彼の死後、子のツタンカーメンの時代に伝統的な多神教へと戻されました。"
+                    },
+                    {
+                        q: "世界で初めて鉄製武器を本格的に使用し、オリエントで強大な勢力を誇った民族は？",
+                        left: "ヒッタイト",
+                        right: "フェニキア人",
+                        answer: "left",
+                        note: "ヒッタイトの滅亡後、製鉄技術がオリエント各地に広まりました。"
+                    },
+                    {
+                        q: "現在のアルファベットの起源となった表音文字を発明した海洋交易民族は？",
+                        left: "フェニキア人",
+                        right: "アラム人",
+                        answer: "left",
+                        note: "フェニキア人は地中海各地に植民市を築き、その文字がギリシアへ伝わりました。"
+                    }
+                ]
+            },
+            {
+                theme: "古代インドと仏教の誕生",
+                questions: [
+                    {
+                        q: "紀元前5世紀頃、北インドで仏教を開いた釈迦（ゴータマ＝シッダールタ）の出身部族は？",
+                        left: "シャカ族",
+                        right: "アーリヤ人",
+                        answer: "left",
+                        note: "釈迦は「シャカ族の聖者」という意味の釈迦牟尼（しゃかむに）に由来します。"
+                    },
+                    {
+                        q: "紀元前3世紀、インドをほぼ統一し、仏教を厚く保護して各地に石柱碑を建てたマウリヤ朝の王は？",
+                        left: "アショーカ王",
+                        right: "カニシカ王",
+                        answer: "left",
+                        note: "アショーカ王は武力による征服を反省し、法（ダルマ）による統治を目指しました。"
+                    },
+                    {
+                        q: "2世紀頃、クシャーナ朝の全盛期に大乗仏教を保護し、ガンダーラ美術が栄えた時代の王は？",
+                        left: "カニシカ王",
+                        right: "チャンドラグプタ1世",
+                        answer: "left",
+                        note: "ガンダーラ美術はギリシア彫刻の影響を受け、初めて仏像が制作されました。"
+                    },
+                    {
+                        q: "4〜6世紀のグプタ朝時代に成立し、現在のインドで最も多くの信仰を集める宗教は？",
+                        left: "ヒンドゥー教",
+                        right: "ジャイナ教",
+                        answer: "left",
+                        note: "古代のバラモン教が土着の民間信仰や仏教の要素を取り入れて成立しました。"
+                    },
+                    {
+                        q: "グプタ朝時代に活躍した宮廷詩人で、戯曲『シャクンタラー』を著した人物は？",
+                        left: "カーリダーサ",
+                        right: "ヴァールミーキ",
+                        answer: "left",
+                        note: "カーリダーサは「インドのシェイクスピア」とも称されます。"
+                    }
+                ]
+            },
+            {
+                theme: "ギリシア・ヘレニズム文化",
+                questions: [
+                    {
+                        q: "ペルシア戦争のきっかけとなった、アテネがペルシア軍を破った紀元前490年の戦いは？",
+                        left: "マラトンの戦い",
+                        right: "サラミスの海戦",
+                        answer: "left",
+                        note: "勝利を伝えるため兵士が約40kmを走った故事がマラソンの由来となりました。"
+                    },
+                    {
+                        q: "「無知の知」を説き、問答法によって真理を探究したが、のちに毒杯を仰いで処刑された哲学者は？",
+                        left: "ソクラテス",
+                        right: "プラトン",
+                        answer: "left",
+                        note: "ソクラテスの思想は弟子のプラトンによって書き残されました。"
+                    },
+                    {
+                        q: "アテネに学園「アカデメイア」を設立し、イデア論を唱えたソクラテスの弟子は？",
+                        left: "プラトン",
+                        right: "アリストテレス",
+                        answer: "left",
+                        note: "プラトンは主著『国家』の中で哲人政治を理想としました。"
+                    },
+                    {
+                        q: "「万学の祖」と呼ばれ、若き日のアレクサンドロス大王の家庭教師も務めた哲学者は？",
+                        left: "アリストテレス",
+                        right: "ゼノン",
+                        answer: "left",
+                        note: "アテネに学園「リュケイオン」を創設し、論理学や自然学などあらゆる学問を体系化しました。"
+                    },
+                    {
+                        q: "ヘレニズム時代に活躍し、浮力の原理（アルキメデスの原理）を発見した数学者・物理学者は？",
+                        left: "アルキメデス",
+                        right: "エウクレイデス（ユークリッド）",
+                        answer: "left",
+                        note: "エウクレイデスは『幾何学原本』を著した数学者です。"
+                    }
+                ]
+            },
+            {
+                theme: "ローマ帝国の栄枯盛衰",
+                questions: [
+                    {
+                        q: "紀元前1世紀、「賽は投げられた」の名言とともにルビコン川を渡り、ローマの独裁官となった人物は？",
+                        left: "カエサル",
+                        right: "ポンペイウス",
+                        answer: "left",
+                        note: "カエサルは「来た、見た、勝った」の言葉やユリウス暦の制定でも有名です。"
+                    },
+                    {
+                        q: "紀元前27年、元老院から「アウグストゥス（尊厳者）」の称号を贈られ、事実上の初代ローマ皇帝となった人物は？",
+                        left: "オクタウィアヌス",
+                        right: "アントニウス",
+                        answer: "left",
+                        note: "アクティウムの海戦でアントニウスとクレオパトラを破り、内乱を収束させました。"
+                    },
+                    {
+                        q: "79年のヴェスヴィオ火山の噴火によって火山灰に埋もれた古代ローマの都市は？",
+                        left: "ポンペイ",
+                        right: "カルタゴ",
+                        answer: "left",
+                        note: "当時のローマ市民の生活がそのままの形で保存された貴重な遺跡です。"
+                    },
+                    {
+                        q: "395年、死去に際してローマ帝国を東西に分裂させた皇帝は？",
+                        left: "テオドシウス1世",
+                        right: "ネロ",
+                        answer: "left",
+                        note: "テオドシウス1世は392年にキリスト教をローマ帝国の国教と定めました。"
+                    },
+                    {
+                        q: "476年、西ローマ帝国最後の皇帝ロムルス＝アウグストゥルスを廃位させたゲルマン人傭兵隊長は？",
+                        left: "オドアケル",
+                        right: "クローヴィス",
+                        answer: "left",
+                        note: "これにより西ローマ帝国は滅亡し、ヨーロッパは中世へと移行しました。"
+                    }
+                ]
+            },
+            {
+                theme: "東アジアの国際関係と朝鮮・日本",
+                questions: [
+                    {
+                        q: "7世紀後半、唐と結んで百済・高句麗を滅ぼし、朝鮮半島を初めて統一した王朝は？",
+                        left: "新羅",
+                        right: "高麗",
+                        answer: "left",
+                        note: "新羅は白村江の戦いで倭（日本）・百済連合軍を破り、半島統一を達成しました。"
+                    },
+                    {
+                        q: "10世紀に朝鮮半島を統一し、現在の「コリア（Korea）」の語源となった王朝は？",
+                        left: "高麗",
+                        right: "朝鮮王朝（李氏朝鮮）",
+                        answer: "left",
+                        note: "王建が建国し、世界最古級の金属活字印刷や高麗青磁などの文化が栄えました。"
+                    },
+                    {
+                        q: "15世紀、朝鮮王朝の第4代国王で、表音文字「訓民正音（ハングル）」を創製させた人物は？",
+                        left: "世宗",
+                        right: "李成桂",
+                        answer: "left",
+                        note: "李成桂は朝鮮王朝の初代国王（太祖）です。"
+                    },
+                    {
+                        q: "1592年と1597年の2度にわたり、豊臣秀吉の朝鮮侵略に対して水軍を率いて戦った朝鮮の将軍は？",
+                        left: "李舜臣",
+                        right: "乙支文徳",
+                        answer: "left",
+                        note: "亀甲船などを活用し、日本の水軍の補給路を断つ活躍を見せました。"
+                    },
+                    {
+                        q: "8世紀に中国東北部から朝鮮半島北部にかけて栄え、「海東の盛国」と呼ばれた国は？",
+                        left: "渤海",
+                        right: "金",
+                        answer: "left",
+                        note: "高句麗の遺民である大祚栄が建国し、日本とも盛んに交流しました。"
+                    }
+                ]
+            },
+            {
+                theme: "モンゴル帝国とユーラシアの交流",
+                questions: [
+                    {
+                        q: "1206年、遊牧民の部族連合集会「クリルタイ」で推戴され、モンゴル帝国を建国した人物は？",
+                        left: "チンギス＝ハン",
+                        right: "オゴタイ＝ハン",
+                        answer: "left",
+                        note: "本名はテムジンといい、千戸制などの軍事組織を整えて大帝国を築きました。"
+                    },
+                    {
+                        q: "1241年、モンゴル軍がドイツ・ポーランド連合軍を破り、ヨーロッパ世界を震撼させた戦いは？",
+                        left: "ワールシュタットの戦い",
+                        right: "アイン＝ジャールートの戦い",
+                        answer: "left",
+                        note: "直後に第2代オゴタイ＝ハンが急死したため、モンゴル軍は引き返しました。"
+                    },
+                    {
+                        q: "13世紀後半にフビライ＝ハンに仕え、帰国後に『世界の記述（東方見聞録）』を口述したヴェネツィア商人は？",
+                        left: "マルコ＝ポーロ",
+                        right: "イブン＝バットゥータ",
+                        answer: "left",
+                        note: "日本を黄金の国「ジパング」としてヨーロッパに紹介しました。"
+                    },
+                    {
+                        q: "14世紀にモロッコから出発し、約30年間かけてイスラーム圏を中心に大旅行を行い『三大陸周遊記』を残した人物は？",
+                        left: "イブン＝バットゥータ",
+                        right: "玄奘",
+                        answer: "left",
+                        note: "総移動距離は約12万kmに達したといわれています。"
+                    },
+                    {
+                        q: "14世紀後半、中央アジアのサマルカンドを都として大帝国を築き、チンギス＝ハンの後継者を自任した人物は？",
+                        left: "ティムール",
+                        right: "バーブル",
+                        answer: "left",
+                        note: "ティムール朝ではイラン・イスラーム文化とトルコ文化が融合した美しい建築が栄えました。"
+                    }
+                ]
+            },
+            {
+                theme: "絶対王政のヨーロッパ",
+                questions: [
+                    {
+                        q: "16世紀後半、スペインの無敵艦隊を破り、イギリスの黄金時代を築いた女王は？",
+                        left: "エリザベス1世",
+                        right: "メアリ1世",
+                        answer: "left",
+                        note: "「私は国家と結婚した」の言葉で知られるテューダー朝最後の君主です。"
+                    },
+                    {
+                        q: "「朕は国家なり」の言葉で知られ、ヴェルサイユ宮殿を造営したフランスの「太陽王」は？",
+                        left: "ルイ14世",
+                        right: "ルイ16世",
+                        answer: "left",
+                        note: "財務総監コルベールを登用して重商主義政策を推進しました。"
+                    },
+                    {
+                        q: "17世紀末から18世紀初めにかけてロシアの西欧化を進め、バルト海沿岸に新都ペテルブルクを建設した皇帝は？",
+                        left: "ピョートル1世（大帝）",
+                        right: "エカチェリーナ2世",
+                        answer: "left",
+                        note: "自ら使節団に紛れて西欧へ渡り、造船技術などを学びました。"
+                    },
+                    {
+                        q: "「君主は国家第一の公僕」と語り、啓蒙専制君主としてプロイセンを強国に育てた国王は？",
+                        left: "フリードリヒ2世（大王）",
+                        right: "ヨーゼフ2世",
+                        answer: "left",
+                        note: "オーストリアのマリア＝テレジアとシュレジエン地方をめぐり激しく争いました。"
+                    },
+                    {
+                        q: "1618〜1648年の三十年戦争を終結させ、近代国際法の出発点となった条約は？",
+                        left: "ウェストファリア条約",
+                        right: "ユトレヒト条約",
+                        answer: "left",
+                        note: "諸侯の主権と信仰の自由が認められ、神聖ローマ帝国は事実上解体しました。"
+                    }
+                ]
+            },
+            {
+                theme: "イギリス革命と産業革命",
+                questions: [
+                    {
+                        q: "1642年に始まったピューリタン革命で議会派を率い、のちに「護国卿」として独裁政治を行った人物は？",
+                        left: "クロムウェル",
+                        right: "チャールズ1世",
+                        answer: "left",
+                        note: "チャールズ1世を処刑して共和政を樹立し、航海法を制定しました。"
+                    },
+                    {
+                        q: "1688年、流血を伴わずに国王が交代したイギリスの市民革命を何という？",
+                        left: "名誉革命",
+                        right: "清教徒革命",
+                        answer: "left",
+                        note: "翌1689年に議会が提出した「権利の章典」を新国王が承認し、立憲君主制が確立しました。"
+                    },
+                    {
+                        q: "イギリス経験論の代表者で、『統治二論』を著して名誉革命を理論的に正当化した思想家は？",
+                        left: "ジョン＝ロック",
+                        right: "トマス＝ホッブズ",
+                        answer: "left",
+                        note: "ロックの抵抗権（革命権）の思想はアメリカ独立宣言にも大きな影響を与えました。"
+                    },
+                    {
+                        q: "18世紀後半、イギリスで蒸気機関を大幅に改良し、産業革命の動力革新をもたらした技術者は？",
+                        left: "ジェームズ＝ワット",
+                        right: "スティーヴンソン",
+                        answer: "left",
+                        note: "スティーヴンソンは蒸気機関車を実用化し、鉄道時代を切り開きました。"
+                    },
+                    {
+                        q: "19世紀初め、機械の導入によって失業したイギリスの労働者たちが起こした機械打ちこわし運動は？",
+                        left: "ラッダイト運動",
+                        right: "チャーティスト運動",
+                        answer: "left",
+                        note: "チャーティスト運動は1830〜40年代に男子普通選挙などを求めて行われた労働者の政治運動です。"
+                    }
+                ]
+            },
+            {
+                theme: "19世紀の欧米と国民国家の形成",
+                questions: [
+                    {
+                        q: "ナポレオン失脚後のヨーロッパの秩序を再建するため、オーストリア外相メッテルニヒが主導した国際会議は？",
+                        left: "ウィーン会議",
+                        right: "ベルリン会議",
+                        answer: "left",
+                        note: "フランス革命前の状態に戻す「正統主義」を原則としました。"
+                    },
+                    {
+                        q: "1861年、サルデーニャ王国を中心にイタリア王国を統一へと導いた宰相は？",
+                        left: "カヴール",
+                        right: "ガリバルディ",
+                        answer: "left",
+                        note: "ガリバルディは「千人隊（赤シャツ隊）」を率いて南イタリアを征服し、王に献上しました。"
+                    },
+                    {
+                        q: "「鉄血政策」を掲げて軍備を拡張し、1871年にドイツ帝国を成立させたプロイセンの宰相は？",
+                        left: "ビスマルク",
+                        right: "ヴィルヘルム2世",
+                        answer: "left",
+                        note: "フランスとの普仏戦争に勝利し、ヴェルサイユ宮殿でドイツ皇帝の即位式を行いました。"
+                    },
+                    {
+                        q: "1861〜1865年のアメリカ南北戦争中、奴隷解放宣言を発布した第16代大統領は？",
+                        left: "リンカン",
+                        right: "モンロー",
+                        answer: "left",
+                        note: "ゲティスバーグの演説での「人民の、人民による、人民のための政治」でも有名です。"
+                    },
+                    {
+                        q: "1861年、クリミア戦争の敗北を機に「農奴解放令」を発布したロシア皇帝は？",
+                        left: "アレクサンドル2世",
+                        right: "ニコライ2世",
+                        answer: "left",
+                        note: "「解放皇帝」と呼ばれましたが、のちに急進派のテロにより暗殺されました。"
+                    }
+                ]
+            },
+            {
+                theme: "近代アジアの動乱と植民地化",
+                questions: [
+                    {
+                        q: "1840年、イギリスが清にアヘンを密輸したことから始まった戦争は？",
+                        left: "アヘン戦争",
+                        right: "アロー戦争",
+                        answer: "left",
+                        note: "敗れた清は1842年に南京条約を結び、香港島の割譲や五港の開港を認めました。"
+                    },
+                    {
+                        q: "1851年、洪秀全が「滅満興漢」を掲げて起こし、南京を「天京」と改めて建国した農民反乱は？",
+                        left: "太平天国の乱",
+                        right: "義和団事件",
+                        answer: "left",
+                        note: "男女平等や土地の均分を掲げ、10年以上にわたり清朝を脅かしました。"
+                    },
+                    {
+                        q: "1857年、イギリス東インド会社のインド人傭兵（シパーヒー）の蜂起から始まった大反乱は？",
+                        left: "インド大反乱",
+                        right: "プラッシーの戦い",
+                        answer: "left",
+                        note: "この反乱を鎮圧したイギリスはムガル帝国を滅ぼし、インドを直接統治下に置きました。"
+                    },
+                    {
+                        q: "1911年、孫文らの革命運動を背景に勃発し、翌年清朝を滅ぼして中華民国を誕生させた革命は？",
+                        left: "辛亥革命",
+                        right: "五・四運動",
+                        answer: "left",
+                        note: "これにより中国で2000年以上続いた皇帝支配の歴史に幕が下ろされました。"
+                    },
+                    {
+                        q: "インド独立運動を指導し、「非暴力・不服従」を唱えて「マハトマ（偉大な魂）」と呼ばれた人物は？",
+                        left: "ガンディー",
+                        right: "ネルー",
+                        answer: "left",
+                        note: "塩の行進などを通じてイギリスによる植民地支配に抵抗しました。"
+                    }
+                ]
+            },
+            {
+                theme: "科学史・思想史の巨人たち",
+                questions: [
+                    {
+                        q: "1687年に『プリンキピア』を著し、万有引力の法則や運動の三法則を体系化したイギリスの科学者は？",
+                        left: "ニュートン",
+                        right: "ガリレイ",
+                        answer: "left",
+                        note: "近代物理学の基礎を確立し、微積分法の発見でも知られています。"
+                    },
+                    {
+                        q: "1859年に『種の起源』を出版し、自然選択による進化論を提唱したイギリスの自然科学者は？",
+                        left: "ダーウィン",
+                        right: "メンデル",
+                        answer: "left",
+                        note: "メンデルはエンドウマメの交配実験から遺伝の法則を発見した修道士です。"
+                    },
+                    {
+                        q: "18世紀のフランス啓蒙思想家で、『法の精神』を著して三権分立を提唱した人物は？",
+                        left: "モンテスキュー",
+                        right: "ルソー",
+                        answer: "left",
+                        note: "ルソーは『社会契約論』を著し、人民主権を唱えてフランス革命に大きな影響を与えました。"
+                    },
+                    {
+                        q: "1776年に『諸国民の富（国富論）』を著し、自由放任主義を説いた「経済学の父」は？",
+                        left: "アダム＝スミス",
+                        right: "ケインズ",
+                        answer: "left",
+                        note: "市場の価格調整機能を「見えざる手」と表現しました。"
+                    },
+                    {
+                        q: "1848年にエンゲルスとともに『共産党宣言』を発表し、のちに『資本論』を著した思想家は？",
+                        left: "カール＝マルクス",
+                        right: "マックス＝ヴェーバー",
+                        answer: "left",
+                        note: "資本主義社会を分析し、科学的社会主義の基礎を築きました。"
+                    }
+                ]
+            },
+            {
+                theme: "冷戦構造と戦後の世界",
+                questions: [
+                    {
+                        q: "1945年10月、第二次世界大戦の反省から国際平和の維持を目的として発足した国際機関は？",
+                        left: "国際連合",
+                        right: "国際連盟",
+                        answer: "left",
+                        note: "国際連盟は第一次世界大戦後の1920年に発足した機関です。"
+                    },
+                    {
+                        q: "1949年、中国共産党を率いて中華人民共和国の建国を宣言した指導者は？",
+                        left: "毛沢東",
+                        right: "蔣介石",
+                        answer: "left",
+                        note: "内戦に敗れた蔣介石率いる国民政府は台湾へと移りました。"
+                    },
+                    {
+                        q: "1955年、インドネシアで開催され、アジア・アフリカ29カ国が参加して「平和十原則」を採択した会議は？",
+                        left: "バンドン会議（アジア・アフリカ会議）",
+                        right: "ヤルタ会談",
+                        answer: "left",
+                        note: "米ソどちらにも属さない第三世界の連帯を示す歴史的な会議となりました。"
+                    },
+                    {
+                        q: "1989年11月、東西冷戦の象徴であった壁が市民の手によって破壊されたドイツの都市は？",
+                        left: "ベルリン",
+                        right: "ボン",
+                        answer: "left",
+                        note: "「ベルリンの壁崩壊」の翌1990年、東西ドイツは再統一を果たしました。"
+                    },
+                    {
+                        q: "1991年12月、ソ連の解体とともに辞任し、冷戦終結に大きな役割を果たしたソ連初代・最後の大統領は？",
+                        left: "ゴルバチョフ",
+                        right: "エリツィン",
+                        answer: "left",
+                        note: "ペレストロイカ（改革）やグラスノスチ（情報公開）を推進しました。"
+                    }
+                ]
+            },
+            {
+                theme: "世界遺産と人類の文化遺産",
+                questions: [
+                    {
+                        q: "ペルーのアンデス山脈の尾根に位置し、「空中都市」とも呼ばれるインカ帝国の遺跡は？",
+                        left: "マチュ＝ピチュ",
+                        right: "テオティワカン",
+                        answer: "left",
+                        note: "標高約2,400mの断崖に築かれた高度な石組み建築で知られます。"
+                    },
+                    {
+                        q: "12世紀前半にクメール王朝のスーリヤヴァルマン2世が建設した、カンボジアの巨大寺院遺跡は？",
+                        left: "アンコール＝ワット",
+                        right: "ボロブドゥール",
+                        answer: "left",
+                        note: "当初はヒンドゥー教寺院として建てられ、のちに仏教寺院へと改修されました。"
+                    },
+                    {
+                        q: "イスタンブールにある、ビザンツ帝国時代に大聖堂として建てられ、のちにモスクとなった建築物は？",
+                        left: "ハギア＝ソフィア（アヤソフィア）",
+                        right: "パルテノン神殿",
+                        answer: "left",
+                        note: "ユスティニアヌス大帝によって再建されたビザンツ建築の最高傑作です。"
+                    },
+                    {
+                        q: "8世紀末からイスラーム世界の中心都市として栄えたイベリア半島の都市で、巨大なモスク「メスキータ」があるのは？",
+                        left: "コルドバ",
+                        right: "グラナダ",
+                        answer: "left",
+                        note: "グラナダはイベリア半島最後のイスラーム王朝ナスル朝の都で、アルハンブラ宮殿があります。"
+                    },
+                    {
+                        q: "紀元前2世紀頃から開かれ、東アジアと地中海世界を結んだ陸上交易路を何という？",
+                        left: "シルクロード（絹の道）",
+                        right: "アンバーロード（琥珀の道）",
+                        answer: "left",
+                        note: "漢の武帝が張騫を西域に派遣したことが開通の大きなきっかけとなりました。"
+                    }
+                ]
+            }
+        ];
+
+        // スコアテーブル（1問目〜5問目）
+        const SCORE_TABLE = [100, 200, 400, 700, 1000];
+        const TOTAL_STAGES = 5;
+        const QUESTIONS_PER_STAGE = 5;
+        const TIME_LIMIT = 5.0; // 1問あたりの制限時間（秒）
+
+        // ゲーム状態管理
+        let gameState = {
+            selectedThemes: [],
+            currentStageIndex: 0,
+            currentQuestionIndex: 0,
+            score: 0,
+            stageResults: [],
+            isAnswering: false,
+            timerInterval: null,
+            timeRemaining: TIME_LIMIT,
+            lastCountBeep: 4,
+            isMuted: false,
+            audioInitialized: false
+        };
+
+        // DOM要素の取得
+        const screens = {
+            start: document.getElementById('start-screen'),
+            game: document.getElementById('game-screen'),
+            result: document.getElementById('result-screen')
+        };
+
+        const ui = {
+            stageIndicator: document.getElementById('stage-indicator'),
+            stepDots: document.getElementById('step-dots').children,
+            scoreDisplay: document.getElementById('score-display'),
+            themeTitle: document.getElementById('theme-title'),
+            nextPoints: document.getElementById('next-points'),
+            questionText: document.getElementById('question-text'),
+            choiceLeftBtn: document.getElementById('choice-left'),
+            choiceRightBtn: document.getElementById('choice-right'),
+            choiceLeftText: document.getElementById('choice-left-text'),
+            choiceRightText: document.getElementById('choice-right-text'),
+            feedbackBox: document.getElementById('feedback-box'),
+            feedbackTitle: document.getElementById('feedback-title'),
+            feedbackDesc: document.getElementById('feedback-desc'),
+            nextBtn: document.getElementById('next-btn'),
+            trolleyContainer: document.getElementById('trolley-container'),
+            railTrack: document.getElementById('rail-track'),
+            flashOverlay: document.getElementById('flash-overlay'),
+            finalScore: document.getElementById('final-score'),
+            rankBadge: document.getElementById('rank-badge'),
+            stageSummaryList: document.getElementById('stage-summary-list'),
+            timerBar: document.getElementById('timer-bar'),
+            timerText: document.getElementById('timer-text'),
+            bgmToggleBtn: document.getElementById('bgm-toggle-btn'),
+            bgmIcon: document.getElementById('bgm-icon')
+        };
+
+        // オーディオ関連オブジェクト（Tone.js）
+        let sfxSynth = null;
+        let noiseSynth = null;
+        let bgmSynth = null;
+        let bgmSequence = null;
+
+        // 音声システムの初期化とBGMループ構築
+        async function initAudio() {
+            if (gameState.audioInitialized) return;
+            try {
+                await Tone.start();
+                
+                // 効果音用シンセ
+                sfxSynth = new Tone.PolySynth(Tone.Synth).toDestination();
+                sfxSynth.volume.value = -4;
+
+                // 衝撃・落下ノイズ用シンセ
+                noiseSynth = new Tone.NoiseSynth({
+                    noise: { type: 'brown' },
+                    envelope: { attack: 0.01, decay: 0.4, sustain: 0 }
+                }).toDestination();
+                noiseSynth.volume.value = -6;
+
+                // 冒険風BGM用シンセ（控えめな音量に設定）
+                bgmSynth = new Tone.Synth({
+                    oscillator: { type: 'triangle' },
+                    envelope: { attack: 0.02, decay: 0.2, sustain: 0.1, release: 0.3 }
+                }).toDestination();
+                bgmSynth.volume.value = -20; // 邪魔にならない小さめの音量
+
+                // 軽快な冒険メロディループ
+                const melodyNotes = [
+                    "C4", "E4", "G4", "E4", "A4", "G4", "E4", "C4",
+                    "D4", "F4", "A4", "F4", "G4", "B4", "D5", "B4"
+                ];
+                let noteIdx = 0;
+                bgmSequence = new Tone.Loop((time) => {
+                    if (!gameState.isMuted) {
+                        bgmSynth.triggerAttackRelease(melodyNotes[noteIdx % melodyNotes.length], "8n", time);
+                    }
+                    noteIdx++;
+                }, "8n");
+
+                Tone.Transport.bpm.value = 132;
+                Tone.Transport.start();
+                bgmSequence.start(0);
+
+                gameState.audioInitialized = true;
+            } catch (e) {
+                console.warn("Audio init skipped:", e);
+            }
+        }
+
+        // BGMの再生・停止制御
+        function toggleBgmPlayback(shouldPlay) {
+            if (!gameState.audioInitialized || !bgmSequence) return;
+            if (shouldPlay && !gameState.isMuted) {
+                if (Tone.Transport.state !== 'started') Tone.Transport.start();
+            } else {
+                Tone.Transport.pause();
+            }
+        }
+
+        // 効果音再生関数
+        function playSound(type) {
+            if (gameState.isMuted || !gameState.audioInitialized) return;
+            try {
+                const now = Tone.now();
+                if (type === 'switch') {
+                    // レール切り替え音
+                    sfxSynth.triggerAttackRelease(["C3", "G3"], "32n", now);
+                } else if (type === 'countdown') {
+                    // 残り3・2・1秒のカウントダウン音
+                    sfxSynth.triggerAttackRelease("A5", "32n", now);
+                } else if (type === 'correct') {
+                    // ピンポン♪正解音
+                    sfxSynth.triggerAttackRelease("E5", "16n", now);
+                    sfxSynth.triggerAttackRelease("A5", "8n", now + 0.1);
+                } else if (type === 'stageClear') {
+                    // 5問突破ファンファーレ
+                    sfxSynth.triggerAttackRelease(["C5", "E5", "G5"], "16n", now);
+                    sfxSynth.triggerAttackRelease(["F5", "A5", "C6"], "16n", now + 0.12);
+                    sfxSynth.triggerAttackRelease(["G5", "B5", "D6"], "16n", now + 0.24);
+                    sfxSynth.triggerAttackRelease(["C5", "E5", "G5", "C6"], "4n", now + 0.38);
+                } else if (type === 'wrong') {
+                    // 落下音と衝撃音
+                    sfxSynth.triggerAttackRelease("G4", "16n", now);
+                    sfxSynth.triggerAttackRelease("Eb4", "16n", now + 0.12);
+                    sfxSynth.triggerAttackRelease("C4", "16n", now + 0.24);
+                    sfxSynth.triggerAttackRelease("F#2", "4n", now + 0.36);
+                    if (noiseSynth) noiseSynth.triggerAttackRelease("4n", now + 0.35);
+                } else if (type === 'result') {
+                    // リザルト発表音
+                    sfxSynth.triggerAttackRelease(["C4", "E4", "G4", "C5"], "4n", now);
+                }
+            } catch (e) {
+                console.warn("Sound play error:", e);
+            }
+        }
+
+        // BGMミュートボタンのイベント
+        ui.bgmToggleBtn.addEventListener('click', async () => {
+            await initAudio();
+            gameState.isMuted = !gameState.isMuted;
+            ui.bgmIcon.textContent = gameState.isMuted ? "🔇" : "🔊";
+            if (gameState.isMuted) {
+                Tone.Destination.mute = true;
+            } else {
+                Tone.Destination.mute = false;
+            }
+        });
+
+        // 配列をシャッフルするユーティリティ
+        function shuffleArray(array) {
+            const copy = JSON.parse(JSON.stringify(array));
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+        }
+
+        // 画面切り替え関数
+        function showScreen(screenName) {
+            Object.values(screens).forEach(s => {
+                s.classList.add('hidden');
+                s.classList.remove('flex');
+            });
+            screens[screenName].classList.remove('hidden');
+            screens[screenName].classList.add('flex');
+            // 画面切り替え時にページ最上部へスムーズにスクロール
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // タイマー停止関数
+        function stopTimer() {
+            if (gameState.timerInterval) {
+                clearInterval(gameState.timerInterval);
+                gameState.timerInterval = null;
+            }
+            ui.timerText.classList.remove('urgent-pulse', 'text-rose-500');
+            ui.timerText.classList.add('text-white');
+        }
+
+        // 5秒カウントダウンタイマー開始
+        function startTimer() {
+            stopTimer();
+            gameState.timeRemaining = TIME_LIMIT;
+            gameState.lastCountBeep = 4; // 3秒以下で鳴らすための初期化
+            ui.timerBar.style.width = '100%';
+            ui.timerText.textContent = TIME_LIMIT.toFixed(1);
+
+            const intervalMs = 50;
+            gameState.timerInterval = setInterval(() => {
+                if (!gameState.isAnswering) {
+                    stopTimer();
+                    return;
+                }
+
+                gameState.timeRemaining -= intervalMs / 1000;
+                if (gameState.timeRemaining < 0) gameState.timeRemaining = 0;
+
+                // UI更新
+                const pct = (gameState.timeRemaining / TIME_LIMIT) * 100;
+                ui.timerBar.style.width = `${pct}%`;
+                ui.timerText.textContent = gameState.timeRemaining.toFixed(1);
+
+                // 残り3秒からのカウントダウン音声＆強調演出
+                if (gameState.timeRemaining <= 3.0 && gameState.timeRemaining > 0) {
+                    ui.timerText.classList.remove('text-white');
+                    ui.timerText.classList.add('text-rose-500', 'urgent-pulse');
+
+                    const currentSec = Math.ceil(gameState.timeRemaining);
+                    if (currentSec < gameState.lastCountBeep && currentSec >= 1) {
+                        gameState.lastCountBeep = currentSec;
+                        playSound('countdown');
+                    }
+                }
+
+                // 時間切れ判定
+                if (gameState.timeRemaining <= 0) {
+                    stopTimer();
+                    handleTimeout();
+                }
+            }, intervalMs);
+        }
+
+        // ゲーム初期化＆開始
+        async function startGame() {
+            await initAudio();
+            toggleBgmPlayback(true);
+
+            // 全20テーマからランダムに5テーマを選択
+            const shuffledThemes = shuffleArray(QUIZ_DATABASE);
+            gameState.selectedThemes = shuffledThemes.slice(0, TOTAL_STAGES);
+            
+            gameState.currentStageIndex = 0;
+            gameState.currentQuestionIndex = 0;
+            gameState.score = 0;
+            gameState.stageResults = [];
+
+            updateScoreDisplay();
+            showScreen('game');
+            loadQuestion();
+        }
+
+        // スコア表示更新
+        function updateScoreDisplay() {
+            ui.scoreDisplay.textContent = gameState.score.toLocaleString();
+        }
+
+        // ステップインジケーター（1〜5問目）更新
+        function updateStepDots() {
+            for (let i = 0; i < QUESTIONS_PER_STAGE; i++) {
+                const dot = ui.stepDots[i];
+                dot.className = "w-6 h-6 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs font-bold transition-all ";
+                if (i < gameState.currentQuestionIndex) {
+                    dot.className += "bg-emerald-500 text-slate-950 border border-emerald-300 shadow";
+                    dot.textContent = "✓";
+                } else if (i === gameState.currentQuestionIndex) {
+                    dot.className += "bg-amber-400 text-slate-950 border-2 border-white scale-110 shadow-lg";
+                    dot.textContent = i + 1;
+                } else {
+                    dot.className += "bg-slate-800 border border-slate-600 text-slate-400";
+                    dot.textContent = i + 1;
+                }
+            }
+        }
+
+        // 現在の問題を画面にセット
+        function loadQuestion() {
+            gameState.isAnswering = true;
+
+            const currentStage = gameState.selectedThemes[gameState.currentStageIndex];
+            const currentQ = currentStage.questions[gameState.currentQuestionIndex];
+            const potentialPoints = SCORE_TABLE[gameState.currentQuestionIndex];
+
+            // 左右の選択肢をランダムに入れ替え（位置暗記を防止）
+            if (Math.random() < 0.5) {
+                [currentQ.left, currentQ.right] = [currentQ.right, currentQ.left];
+                currentQ.answer = currentQ.answer === 'left' ? 'right' : 'left';
+            }
+
+            // ヘッダー・テーマ情報更新
+            ui.stageIndicator.textContent = `${gameState.currentStageIndex + 1} / ${TOTAL_STAGES}`;
+            ui.themeTitle.textContent = `テーマ${gameState.currentStageIndex + 1}：${currentStage.theme}`;
+            ui.nextPoints.textContent = `+${potentialPoints}`;
+            updateStepDots();
+
+            // トロッコの状態をリセット
+            ui.trolleyContainer.className = "absolute bottom-3 trolley-running transition-all duration-300";
+            ui.trolleyContainer.style.transform = "translateX(0px)";
+            ui.railTrack.classList.remove('paused', 'fast');
+            if (gameState.currentQuestionIndex >= 3) {
+                ui.railTrack.classList.add('fast');
+            }
+
+            // 問題文・選択肢セット
+            ui.questionText.textContent = `Q${gameState.currentQuestionIndex + 1}. ${currentQ.q}`;
+            ui.choiceLeftText.textContent = currentQ.left;
+            ui.choiceRightText.textContent = currentQ.right;
+
+            // ボタン有効化・フィードバック非表示
+            ui.choiceLeftBtn.disabled = false;
+            ui.choiceRightBtn.disabled = false;
+            ui.choiceLeftBtn.classList.remove('opacity-40', 'ring-4', 'ring-emerald-400', 'ring-rose-500');
+            ui.choiceRightBtn.classList.remove('opacity-40', 'ring-emerald-400', 'ring-rose-500');
+            ui.feedbackBox.classList.add('hidden');
+
+            // 5秒タイマー開始
+            startTimer();
+        }
+
+        // 画面フラッシュ演出
+        function triggerFlash(type) {
+            ui.flashOverlay.className = "fixed inset-0 pointer-events-none z-50";
+            void ui.flashOverlay.offsetWidth; // リフロー強制
+            ui.flashOverlay.classList.add(type === 'correct' ? 'flash-correct' : 'flash-wrong');
+        }
+
+        // 時間切れ処理
+        function handleTimeout() {
+            if (!gameState.isAnswering) return;
+            gameState.isAnswering = false;
+            playSound('switch');
+
+            const currentStage = gameState.selectedThemes[gameState.currentStageIndex];
+            const currentQ = currentStage.questions[gameState.currentQuestionIndex];
+            const correctText = currentQ.answer === 'left' ? currentQ.left : currentQ.right;
+
+            ui.choiceLeftBtn.disabled = true;
+            ui.choiceRightBtn.disabled = true;
+
+            // 落下演出
+            playSound('wrong');
+            triggerFlash('wrong');
+            ui.railTrack.classList.add('paused');
+            ui.trolleyContainer.classList.remove('trolley-running');
+            ui.trolleyContainer.classList.add('trolley-falling');
+
+            // 戦績記録
+            gameState.stageResults.push({
+                theme: currentStage.theme,
+                clearedCount: gameState.currentQuestionIndex,
+                isComplete: false
+            });
+
+            // フィードバック表示
+            ui.feedbackBox.classList.remove('hidden', 'bg-emerald-950/90', 'border-emerald-500', 'bg-rose-950/90', 'border-rose-500');
+            ui.feedbackBox.classList.add('bg-rose-950/90', 'border-rose-500');
+            ui.feedbackTitle.textContent = `⏰ 時間切れ！トロッコ落下…`;
+            ui.feedbackTitle.className = "text-xl sm:text-2xl font-black mb-1 text-rose-400";
+            ui.feedbackDesc.textContent = `正解は「${correctText}」でした。${currentQ.note}`;
+
+            const isLastStage = (gameState.currentStageIndex + 1 >= TOTAL_STAGES);
+            ui.nextBtn.textContent = isLastStage ? "最終結果を見る 🏆" : "次のテーマへ移動する ➔";
+            ui.nextBtn.onclick = () => {
+                moveToNextStage();
+            };
+        }
+
+        // 回答選択時の処理
+        function handleAnswer(selectedSide) {
+            if (!gameState.isAnswering) return;
+            gameState.isAnswering = false;
+            stopTimer();
+            playSound('switch');
+
+            const currentStage = gameState.selectedThemes[gameState.currentStageIndex];
+            const currentQ = currentStage.questions[gameState.currentQuestionIndex];
+            const isCorrect = (selectedSide === currentQ.answer);
+
+            // ボタン無効化と選択強調
+            ui.choiceLeftBtn.disabled = true;
+            ui.choiceRightBtn.disabled = true;
+
+            // トロッコを左右どちらかのレールへ移動させる演出
+            const moveX = selectedSide === 'left' ? -45 : 45;
+            ui.trolleyContainer.style.transform = `translateX(${moveX}px)`;
+
+            setTimeout(() => {
+                if (isCorrect) {
+                    // 正解処理
+                    const earned = SCORE_TABLE[gameState.currentQuestionIndex];
+                    gameState.score += earned;
+                    updateScoreDisplay();
+
+                    const isStageComplete = (gameState.currentQuestionIndex + 1 === QUESTIONS_PER_STAGE);
+                    playSound(isStageComplete ? 'stageClear' : 'correct');
+                    triggerFlash('correct');
+
+                    // 選んだボタンを光らせる
+                    const chosenBtn = selectedSide === 'left' ? ui.choiceLeftBtn : ui.choiceRightBtn;
+                    const otherBtn = selectedSide === 'left' ? ui.choiceRightBtn : ui.choiceLeftBtn;
+                    chosenBtn.classList.add('ring-4', 'ring-emerald-400');
+                    otherBtn.classList.add('opacity-40');
+
+                    // フィードバック表示
+                    ui.feedbackBox.classList.remove('hidden', 'bg-emerald-950/90', 'border-emerald-500', 'bg-rose-950/90', 'border-rose-500');
+                    ui.feedbackBox.classList.add('bg-emerald-950/90', 'border-emerald-500');
+                    ui.feedbackTitle.textContent = isStageComplete
+                        ? `🎉 5問連続正解！テーマ完全突破！ (+${earned} pts)`
+                        : `⭕ 正解！ (+${earned} pts)`;
+                    ui.feedbackTitle.className = "text-xl sm:text-2xl font-black mb-1 text-emerald-400";
+                    ui.feedbackDesc.textContent = currentQ.note;
+
+                    // 次へボタンの挙動設定
+                    if (isStageComplete) {
+                        gameState.stageResults.push({
+                            theme: currentStage.theme,
+                            clearedCount: QUESTIONS_PER_STAGE,
+                            isComplete: true
+                        });
+                        ui.nextBtn.textContent = (gameState.currentStageIndex + 1 < TOTAL_STAGES)
+                            ? "次のテーマへ進む ➔"
+                            : "最終結果を見る 🏆";
+                        ui.nextBtn.onclick = () => {
+                            moveToNextStage();
+                        };
+                    } else {
+                        ui.nextBtn.textContent = `第${gameState.currentQuestionIndex + 2}問へ進む ➔`;
+                        ui.nextBtn.onclick = () => {
+                            gameState.currentQuestionIndex++;
+                            loadQuestion();
+                        };
+                    }
+
+                } else {
+                    // 不正解処理（トロッコ落下・テーマ強制終了）
+                    playSound('wrong');
+                    triggerFlash('wrong');
+
+                    ui.railTrack.classList.add('paused');
+                    ui.trolleyContainer.classList.remove('trolley-running');
+                    ui.trolleyContainer.classList.add('trolley-falling');
+
+                    const chosenBtn = selectedSide === 'left' ? ui.choiceLeftBtn : ui.choiceRightBtn;
+                    const correctBtn = currentQ.answer === 'left' ? ui.choiceLeftBtn : ui.choiceRightBtn;
+                    chosenBtn.classList.add('ring-4', 'ring-rose-500', 'opacity-60');
+                    correctBtn.classList.add('ring-4', 'ring-emerald-400');
+
+                    // 戦績記録
+                    gameState.stageResults.push({
+                        theme: currentStage.theme,
+                        clearedCount: gameState.currentQuestionIndex,
+                        isComplete: false
+                    });
+
+                    // フィードバック表示
+                    ui.feedbackBox.classList.remove('hidden', 'bg-emerald-950/90', 'border-emerald-500', 'bg-rose-950/90', 'border-rose-500');
+                    ui.feedbackBox.classList.add('bg-rose-950/90', 'border-rose-500');
+                    ui.feedbackTitle.textContent = `💥 不正解！トロッコ落下…`;
+                    ui.feedbackTitle.className = "text-xl sm:text-2xl font-black mb-1 text-rose-400";
+                    ui.feedbackDesc.textContent = currentQ.note;
+
+                    const isLastStage = (gameState.currentStageIndex + 1 >= TOTAL_STAGES);
+                    ui.nextBtn.textContent = isLastStage ? "最終結果を見る 🏆" : "次のテーマへ移動する ➔";
+                    ui.nextBtn.onclick = () => {
+                        moveToNextStage();
+                    };
+                }
+            }, 300);
+        }
+
+        // 次のテーマへ移行、または全テーマ終了でリザルトへ
+        function moveToNextStage() {
+            gameState.currentStageIndex++;
+            if (gameState.currentStageIndex < TOTAL_STAGES) {
+                gameState.currentQuestionIndex = 0;
+                loadQuestion();
+            } else {
+                showResultScreen();
+            }
+        }
+
+        // リザルト画面の表示
+        function showResultScreen() {
+            stopTimer();
+            toggleBgmPlayback(false);
+            playSound('result');
+            showScreen('result');
+
+            ui.finalScore.textContent = `${gameState.score.toLocaleString()} pts`;
+
+            // スコアに応じた称号判定
+            let rank = "称号：歴史の見習い探検家";
+            if (gameState.score === 12000) {
+                rank = "👑 称号：パーフェクト世界史マスター！";
+            } else if (gameState.score >= 8000) {
+                rank = "🥇 称号：伝説のトレジャーハンター";
+            } else if (gameState.score >= 4000) {
+                rank = "🥈 称号：熟練の歴史冒険家";
+            } else if (gameState.score >= 1500) {
+                rank = "🥉 称号：駆け出しの遺跡調査員";
+            }
+            ui.rankBadge.textContent = rank;
+
+            // テーマ別戦績リストの生成
+            ui.stageSummaryList.innerHTML = "";
+            gameState.stageResults.forEach((res, idx) => {
+                const row = document.createElement('div');
+                row.className = "flex justify-between items-center bg-slate-900 px-3 py-2 rounded-lg border border-slate-800";
+                
+                const badge = res.isComplete
+                    ? `<span class="text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 px-2 py-0.5 rounded">5問完全突破!</span>`
+                    : `<span class="text-xs font-bold bg-rose-500/20 text-rose-400 border border-rose-500/40 px-2 py-0.5 rounded">${res.clearedCount}問正解で落下</span>`;
+
+                row.innerHTML = `
+                    <div class="truncate pr-2">
+                        <span class="text-slate-500 font-bold mr-1">${idx + 1}.</span>
+                        <span class="text-slate-200 font-bold">${res.theme}</span>
+                    </div>
+                    <div class="shrink-0">${badge}</div>
+                `;
+                ui.stageSummaryList.appendChild(row);
+            });
+        }
+
+        // イベントリスナー登録
+        document.getElementById('start-btn').addEventListener('click', startGame);
+        document.getElementById('restart-btn').addEventListener('click', startGame);
+        ui.choiceLeftBtn.addEventListener('click', () => handleAnswer('left'));
+        ui.choiceRightBtn.addEventListener('click', () => handleAnswer('right'));
+
+        // キーボード操作対応（← / → キーで2択選択、Enter/Spaceで次へ）
+        document.addEventListener('keydown', (e) => {
+            if (screens.game.classList.contains('hidden')) return;
+            if (gameState.isAnswering) {
+                if (e.key === 'ArrowLeft') handleAnswer('left');
+                if (e.key === 'ArrowRight') handleAnswer('right');
+            } else if (!ui.feedbackBox.classList.contains('hidden')) {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    ui.nextBtn.click();
+                }
+            }
+        });
+    </script>
+</body>
+</html>
